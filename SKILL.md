@@ -14,8 +14,9 @@ running at scale.
 
 ## Setup (once)
 
-1. Create a DataImpulse account and grab your proxy **username** and **password**
-   from the dashboard. See `README.md` for the link and the 2-minute walkthrough.
+1. Create a DataImpulse account at https://dataimpulse.com/?aff=403395 and grab
+   your proxy **username** and **password** from the dashboard. See `README.md`
+   for the 2-minute walkthrough.
 2. Copy `.env.example` to `.env` and fill in `DATAIMPULSE_LOGIN` and
    `DATAIMPULSE_PASSWORD`. Optionally set `DATAIMPULSE_COUNTRY` (e.g. `us`).
 3. Install the dependencies once: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt`.

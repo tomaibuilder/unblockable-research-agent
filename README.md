@@ -21,7 +21,7 @@ getting past 403s, CAPTCHAs, rate limits, and datacenter-IP blocks.
 
 ### 1. Get a DataImpulse account
 
-Sign up here: **{{AFFILIATE_LINK}}**
+Sign up here: **https://dataimpulse.com/?aff=403395**
 
 DataImpulse is pay-as-you-go residential proxy access. Open the dashboard and
 copy your proxy **username** and **password**.
