@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.venv-test/
+.pytest_cache/

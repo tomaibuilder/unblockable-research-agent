@@ -88,7 +88,12 @@ def build_proxy(country=None, sticky=False, session=0, ttl=30):
     """
     login = os.environ.get("DATAIMPULSE_LOGIN", "").strip()
     password = os.environ.get("DATAIMPULSE_PASSWORD", "").strip()
-    if not login or not password:
+    placeholder_values = {
+        "your_proxy_username_here",
+        "your_proxy_password_here",
+        "",
+    }
+    if login in placeholder_values or password in placeholder_values:
         sys.stderr.write(
             "DataImpulse credentials not set. Copy .env.example to .env and fill in\n"
             "DATAIMPULSE_LOGIN and DATAIMPULSE_PASSWORD (get them from your DataImpulse\n"
@@ -178,6 +183,25 @@ def page_title(html):
     return m.group(1).strip() if m else ""
 
 
+def blocked_reason(html, status_code=None):
+    """Detect pages that technically load but are not useful content."""
+    haystack = ((page_title(html) or "") + "\n" + (html or "")[:5000]).lower()
+    patterns = (
+        ("captcha", "captcha challenge"),
+        ("verify you are human", "human verification challenge"),
+        ("please wait for verification", "verification wall"),
+        ("access denied", "access denied page"),
+        ("temporarily blocked", "temporary block page"),
+        ("unusual traffic", "unusual traffic challenge"),
+    )
+    for needle, reason in patterns:
+        if needle in haystack:
+            return reason
+    if status_code in (401, 403, 407, 429, 503):
+        return "HTTP %s block or rate-limit response" % status_code
+    return None
+
+
 def cmd_fetch(args):
     proxies = build_proxy(
         country=args.country, sticky=args.sticky, session=args.session, ttl=args.ttl
@@ -189,11 +213,22 @@ def cmd_fetch(args):
             resp = proxied_get(url, proxies, timeout=args.timeout, retries=args.retries)
             record["status"] = resp.status_code
             record["final_url"] = resp.url
-            if args.raw:
+            title = page_title(resp.text)
+            block = blocked_reason(resp.text, resp.status_code)
+            if block:
+                record["status"] = "blocked"
+                record["title"] = title
+                record["error"] = block
+                if args.raw:
+                    record["html"] = resp.text
+                else:
+                    record["markdown"] = ""
+                    record["word_count"] = 0
+            elif args.raw:
                 record["html"] = resp.text
             else:
                 md = extract_markdown(resp.text, resp.url)
-                record["title"] = page_title(resp.text)
+                record["title"] = title
                 record["markdown"] = md
                 record["word_count"] = len(md.split())
         except Exception as exc:  # noqa: BLE001 - surface any failure as data
@@ -205,36 +240,72 @@ def cmd_fetch(args):
 
 
 def cmd_search(args):
-    """Discover source URLs via DuckDuckGo's HTML endpoint, through the proxy."""
-    proxies = build_proxy(country=args.country, sticky=False, ttl=args.ttl)
-    endpoint = "https://html.duckduckgo.com/html/?q=" + quote(args.query)
-    resp = proxied_get(endpoint, proxies, timeout=args.timeout, retries=args.retries)
+    """Discover source URLs via search-engine HTML endpoints, through the proxy."""
+    try:
+        proxies = build_proxy(country=args.country, sticky=False, ttl=args.ttl)
 
-    import re
-    links = []
-    for m in re.finditer(r'result__a"[^>]*href="([^"]+)"', resp.text):
-        href = m.group(1)
-        # DuckDuckGo wraps targets in a redirect; unwrap to the real URL.
-        if "uddg=" in href:
-            qs = parse_qs(urlparse(href).query)
-            if "uddg" in qs:
-                href = unquote(qs["uddg"][0])
-        elif href.startswith("//"):
-            href = "https:" + href
-        # Skip DuckDuckGo's own sponsored/ad redirects.
-        if "duckduckgo.com/y.js" in href or "ad_provider=" in href:
-            continue
-        if href.startswith("http") and href not in links:
-            links.append(href)
-        if len(links) >= args.limit:
-            break
+        import html
+        import re
 
-    json.dump(
-        {"mode": "search", "query": args.query, "urls": links},
-        sys.stdout,
-        ensure_ascii=False,
-        indent=2,
-    )
+        def add_link(links, href):
+            href = html.unescape(href)
+            if "uddg=" in href:
+                qs = parse_qs(urlparse(href).query)
+                if "uddg" in qs:
+                    href = unquote(qs["uddg"][0])
+            elif href.startswith("//"):
+                href = "https:" + href
+            skip_hosts = (
+                "duckduckgo.com/y.js",
+                "ad_provider=",
+                "brave.com/search",
+                "search.brave.com",
+                "bing.com",
+                "w3.org",
+                "schema.org",
+            )
+            if not href.startswith("http") or any(bad in href for bad in skip_hosts):
+                return
+            if href not in links:
+                links.append(href)
+
+        links = []
+
+        # Try DuckDuckGo's lightweight HTML endpoint first.
+        ddg_endpoint = "https://html.duckduckgo.com/html/?q=" + quote(args.query)
+        ddg_resp = proxied_get(ddg_endpoint, proxies, timeout=args.timeout, retries=args.retries)
+        for m in re.finditer(r'result__a"[^>]*href="([^"]+)"', ddg_resp.text):
+            add_link(links, m.group(1))
+            if len(links) >= args.limit:
+                break
+
+        # DuckDuckGo sometimes returns a 202 landing/interstitial with no result__a
+        # links. Brave's static HTML currently exposes usable result hrefs, so use it
+        # as a fallback before giving up.
+        source = "duckduckgo"
+        if len(links) < args.limit:
+            brave_endpoint = "https://search.brave.com/search?q=" + quote(args.query)
+            brave_resp = proxied_get(brave_endpoint, proxies, timeout=args.timeout, retries=args.retries)
+            for pattern in (
+                r'<a[^>]+href="(https?://[^"]+)"[^>]*>(?:\s*<[^>]+>)*[^<]+',
+                r'href="(https?://[^"]+)"',
+            ):
+                for m in re.finditer(pattern, brave_resp.text):
+                    add_link(links, m.group(1))
+                    if len(links) >= args.limit:
+                        break
+                if len(links) >= args.limit:
+                    break
+            if links:
+                source = "brave"
+
+        payload = {"mode": "search", "query": args.query, "source": source, "urls": links[:args.limit]}
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - surface any failure as data
+        payload = {"mode": "search", "query": args.query, "status": "error", "error": str(exc), "urls": []}
+
+    json.dump(payload, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
 
 

@@ -18,7 +18,7 @@ running at scale.
    from the dashboard. See `README.md` for the link and the 2-minute walkthrough.
 2. Copy `.env.example` to `.env` and fill in `DATAIMPULSE_LOGIN` and
    `DATAIMPULSE_PASSWORD`. Optionally set `DATAIMPULSE_COUNTRY` (e.g. `us`).
-3. Install the dependencies once: `pip install -r requirements.txt`.
+3. Install the dependencies once: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt`.
 
 The `.env` file is gitignored. Credentials never leave the user's machine.
 
@@ -32,7 +32,7 @@ and lean on `scripts/research.py` for every request that touches a website.
 If you do not already have target URLs, discover them:
 
 ```
-python scripts/research.py search "<the user's topic>" --limit 8
+.venv/bin/python scripts/research.py search "<the user's topic>" --limit 8
 ```
 
 This returns a JSON list of source URLs, pulled through the proxy so the search
@@ -45,7 +45,7 @@ Fetch the chosen URLs in one call. The script strips nav, ads, and boilerplate
 and hands back article-only markdown that is ready to read:
 
 ```
-python scripts/research.py fetch <url1> <url2> <url3>
+.venv/bin/python scripts/research.py fetch <url1> <url2> <url3>
 ```
 
 Useful flags:
@@ -60,7 +60,10 @@ Useful flags:
 
 Each result comes back as JSON with `status`, `title`, `markdown`, and
 `word_count`. A page that still fails after retries comes back with
-`"status": "error"` and a reason, so you can route around it instead of stalling.
+`"status": "error"` and a reason. A page that technically loads but is a CAPTCHA,
+verification wall, access-denied page, or rate-limit response comes back with
+`"status": "blocked"`. Route around failed or blocked pages instead of stalling
+or pretending the content was scraped.
 
 ### 3. Synthesize
 
