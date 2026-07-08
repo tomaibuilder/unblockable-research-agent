@@ -86,8 +86,8 @@ def build_proxy(country=None, sticky=False, session=0, ttl=30):
     Sticky: the same IP held for `ttl` minutes, ports 10000-20000. Use a
     distinct `session` number to hold several independent sticky IPs at once.
     """
-    login = os.environ.get("DATAIMPULSE_LOGIN", "").strip()
-    password = os.environ.get("DATAIMPULSE_PASSWORD", "").strip()
+    login = (os.environ.get("PROXY_LOGIN") or os.environ.get("DATAIMPULSE_LOGIN", "")).strip()
+    password = (os.environ.get("PROXY_PASSWORD") or os.environ.get("DATAIMPULSE_PASSWORD", "")).strip()
     placeholder_values = {
         "your_proxy_username_here",
         "your_proxy_password_here",
@@ -111,14 +111,18 @@ def build_proxy(country=None, sticky=False, session=0, ttl=30):
     if params:
         user = login + "__" + ";".join(params)
 
-    port = ROTATING_PORT
+    # PROXY_HOST / PROXY_PORT in .env override the DataImpulse defaults, so the
+    # skill can point at any provider. Country targeting and sticky-session
+    # syntax are DataImpulse-specific and may differ elsewhere.
+    gateway = os.environ.get("PROXY_HOST", "").strip() or GATEWAY
+    port = int(os.environ.get("PROXY_PORT", "").strip() or ROTATING_PORT)
     if sticky:
         port = STICKY_PORT_BASE + (session % 10000)
 
     proxy_url = "http://%s:%s@%s:%d" % (
         quote(user, safe="._;"),
         quote(password, safe=""),
-        GATEWAY,
+        gateway,
         port,
     )
     return {"http": proxy_url, "https": proxy_url}

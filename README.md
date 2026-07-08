@@ -157,6 +157,23 @@ Useful fetch flags:
 - `--raw` return raw HTML instead of markdown.
 - `--timeout 45 --retries 4` tune reliability for slow pages.
 
+## Coming from NetNut (or another provider)?
+
+NetNut's network was taken down by Google and the FBI on July 2, 2026, so if your agents ran on it, they're dead and you need a new network layer.
+
+Switching this skill on is a two-line config change: sign up for DataImpulse, put your login and password in `.env`, and everything you point the skill at works again. No code changes, no workflow rebuild.
+
+Already have a different provider? Point the skill at it by adding overrides to your `.env`:
+
+```bash
+PROXY_HOST=gateway.yourprovider.com
+PROXY_PORT=8000
+PROXY_LOGIN=your-login
+PROXY_PASSWORD=your-password
+```
+
+The defaults are DataImpulse's gateway, so most people never touch these. One caveat: country targeting (`--country`) and sticky sessions use DataImpulse's parameter syntax, so those two features may need tweaking on other networks.
+
 ## How it works
 
 `scripts/research.py` builds a DataImpulse proxy connection string, routes every
